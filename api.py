@@ -88,36 +88,63 @@ def get_full_schedule():
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
-def is_time_in_slot(check_time_str, start_time_str, end_time_str):
+def is_time_in_slot(check_time_str: str, start_time_str: str, end_time_str: str) -> bool:
     try:
         fmt = "%I:%M %p"
-        check_time = datetime.strptime(check_time_str, fmt).time()
-        start_time = datetime.strptime(start_time_str, fmt).time()
-        end_time = datetime.strptime(end_time_str, fmt).time()
-        return start_time <= check_time <= end_time
+        check_time = datetime.strptime(check_time_str.strip().upper(), fmt).time()
+        start_time = datetime.strptime(start_time_str.strip().upper(), fmt).time()
+        end_time = datetime.strptime(end_time_str.strip().upper(), fmt).time()
+        return start_time <= check_time < end_time
     except ValueError:
         return False
 
+
 @app.get("/rooms/empty")
-def get_empty_rooms(day: str = Query(...), time: str = Query(...)):
+def get_empty_rooms(
+    day: str = Query(...),
+    time: str = Query(...),
+    university: Optional[str] = Query(None),
+    campus: Optional[str] = Query(None),
+):
     try:
-        all_rooms = db.schedule.distinct("room_code")
-        all_rooms = [room for room in all_rooms if room and str(room).strip()]
-        todays_classes = list(db.schedule.find({"day_of_week": day}, {"_id": 0}))
+        # 1. Build optional scope filter (works both before and after multi-campus migration)
+        scope_filter = {}
+        if university and db.rooms.count_documents({"university": university}) > 0:
+            scope_filter["university"] = university
+        if campus and db.rooms.count_documents({"campus": campus}) > 0:
+            scope_filter["campus"] = campus
+
+        # 2. Gather all rooms dynamically from the updated `rooms` collection
+        all_rooms = db.rooms.distinct("room_code", scope_filter)
+        if not all_rooms:
+            all_rooms = db.schedule.distinct("room_code", scope_filter)
+        all_rooms = [str(r).strip() for r in all_rooms if r and str(r).strip()]
+
+        # 3. Find all rooms occupied at `day` + `time` from the updated `schedule` collection
+        day_filter = {**scope_filter, "day_of_week": {"$regex": f"^{day.strip()}$", "$options": "i"}}
+        todays_classes = list(db.schedule.find(day_filter, {"_id": 0, "room_code": 1, "time_slot": 1}))
+
         busy_rooms = set()
-
         for cls in todays_classes:
-            time_slot = cls.get("time_slot")
-            if time_slot and isinstance(time_slot, dict):
-                start = time_slot.get("start_time")
-                end = time_slot.get("end_time")
-                room = cls.get("room_code")
-                if start and end and room and is_time_in_slot(time, start, end):
-                    busy_rooms.add(room)
+            ts = cls.get("time_slot")
+            room = cls.get("room_code")
+            if isinstance(ts, dict) and room:
+                start = ts.get("start_time", "")
+                end = ts.get("end_time", "")
+                if start and end and is_time_in_slot(time, start, end):
+                    busy_rooms.add(str(room).strip())
 
-        empty_rooms = [room for room in all_rooms if room not in busy_rooms]
-        empty_rooms.sort()
-        return {"status": "success", "day_checked": day, "time_checked": time, "total_empty": len(empty_rooms), "data": empty_rooms}
+        # 4. Return sorted list of empty rooms
+        empty_rooms = sorted([r for r in all_rooms if r not in busy_rooms])
+
+        return {
+            "status": "success",
+            "day_checked": day,
+            "time_checked": time,
+            "total_rooms": len(all_rooms),
+            "total_empty": len(empty_rooms),
+            "data": empty_rooms,
+        }
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
