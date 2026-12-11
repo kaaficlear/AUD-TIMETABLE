@@ -1,0 +1,1246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AUD Timetable Parser</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <style>
+    .drop-active {
+      border-color: #2563eb !important;
+      background-color: #eff6ff !important;
+    }
+    .unmatched-row {
+      background-color: #fef9c3 !important; /* yellow-100 */
+    }
+    .unmatched-row:hover {
+      background-color: #fef08a !important; /* yellow-200 */
+    }
+    .table-input {
+      width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 0.375rem;
+      padding: 0.35rem 0.5rem;
+      font-size: 0.875rem;
+      transition: all 0.15s;
+    }
+    .table-input:hover {
+      border-color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.7);
+    }
+    .table-input:focus {
+      outline: none;
+      border-color: #2563eb;
+      background: #ffffff;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-sm">
+          AUD
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-slate-900 leading-tight">AUD Timetable Parser</h1>
+          <p class="text-xs text-slate-500">2-Step Multimodal PDF → MongoDB Ready Data &amp; PyMongo Script</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnSample" type="button"
+          class="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition">
+          Load Sample Data
+        </button>
+        <button id="btnDownloadJson" type="button" disabled
+          class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-40 disabled:cursor-not-allowed text-white transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          Download JSON
+        </button>
+        <button id="btnDownloadPy" type="button" disabled
+          class="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+          Download Python MongoDB Script
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 flex-1">
+
+    <!-- Configuration & Upload Panel -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- AI Settings -->
+      <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-800">AI Configuration</h2>
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">2-Step Vision</span>
+        </div>
+
+        <div>
+          <label for="apiKey" class="block text-xs font-medium text-slate-600 mb-1">Gemini API Key</label>
+          <div class="flex gap-2">
+            <input id="apiKey" type="password" placeholder="AIzaSy..."
+              class="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+            <button id="toggleKey" type="button"
+              class="px-2.5 py-2 text-xs rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50">
+              Show
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-1">Stored locally in your browser. Never sent anywhere except Google Gemini API.</p>
+        </div>
+
+        <div>
+          <label for="modelSelect" class="block text-xs font-medium text-slate-600 mb-1">Gemini Model</label>
+          <select id="modelSelect"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="gemini-3.8-flash">gemini-3.8-flash (Recommended Vision)</option>
+            <option value="gemini-4-hydrogen">gemini-4-hydrogen (Balanced Multimodal)</option>
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast / Low-Cost)</option>
+          </select>
+        </div>
+
+        <div class="pt-1 border-t border-slate-100 text-xs text-slate-500 space-y-1">
+          <p><strong class="text-slate-700">Step 1:</strong> Extracts course tables from Pages 2+.</p>
+          <p><strong class="text-slate-700">Step 2:</strong> Visually parses Page 1 grid using Step 1 courses as reference.</p>
+        </div>
+      </div>
+
+      <!-- PDF Dropzone -->
+      <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between gap-4">
+        <div id="dropZone"
+          class="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center cursor-pointer hover:border-blue-400 hover:bg-slate-50 transition flex flex-col items-center justify-center min-h-[170px]">
+          <input id="pdfInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+          <svg class="w-10 h-10 text-blue-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75"
+              d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+          </svg>
+          <p class="text-sm font-semibold text-slate-700" id="dropTitle">
+            Drag &amp; drop your multi-page AUD Timetable PDF here
+          </p>
+          <p class="text-xs text-slate-500 mt-1" id="dropSubtitle">
+            Page 1: Visual Master Grid &bull; Pages 2+: Semester Course Tables (click to browse)
+          </p>
+        </div>
+
+        <!-- Action Bar & Status -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div id="statusBox" class="flex items-center gap-2 text-xs text-slate-600">
+            <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+            <span id="statusText">Waiting for PDF upload.</span>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <button id="btnPreviewPage1" type="button" class="hidden px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700">
+              Toggle Page 1 Image
+            </button>
+            <button id="btnParse" type="button" disabled
+              class="px-5 py-2 text-sm font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition">
+              Parse Timetable
+            </button>
+          </div>
+        </div>
+
+        <!-- Progress Bar -->
+        <div id="progressWrap" class="hidden space-y-1.5">
+          <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+            <div id="progressBar" class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <div class="flex justify-between text-[11px] text-slate-500">
+            <span id="progressStep">Initializing...</span>
+            <span id="progressPct">0%</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collapsible Page 1 Visual Inspector -->
+    <section id="page1PreviewSection" class="hidden bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h3 class="text-sm font-semibold text-slate-800">Page 1 Visual Master Grid Reference</h3>
+          <p class="text-xs text-slate-500">Use this to verify rooms, OCR fixes (71B, SSR1, CR5/CR6), or yellow-highlighted rows.</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="zoomOut" type="button" class="px-2.5 py-1 text-xs rounded border border-slate-300 hover:bg-slate-50">-</button>
+          <span id="zoomLabel" class="text-xs font-mono text-slate-600">100%</span>
+          <button id="zoomIn" type="button" class="px-2.5 py-1 text-xs rounded border border-slate-300 hover:bg-slate-50">+</button>
+          <button id="closePreview" type="button" class="ml-2 px-2.5 py-1 text-xs rounded bg-slate-100 hover:bg-slate-200 text-slate-700">Hide</button>
+        </div>
+      </div>
+      <div class="overflow-auto max-h-[500px] border border-slate-200 rounded-lg bg-slate-100 p-2">
+        <img id="page1Img" alt="Page 1 Timetable Grid" class="max-w-none origin-top-left transition-transform" />
+      </div>
+    </section>
+
+    <!-- Editable Results Workspace -->
+    <section id="workspace" class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <!-- Tabs Header -->
+      <div class="border-b border-slate-200 px-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+        <nav class="flex -mb-px space-x-6" aria-label="Tabs">
+          <button data-tab="courses" class="tab-btn border-b-2 border-blue-600 text-blue-600 py-3.5 px-1 text-sm font-semibold flex items-center gap-2">
+            Courses
+            <span id="countCourses" class="px-2 py-0.5 text-xs rounded-full bg-blue-100 text-blue-700">0</span>
+          </button>
+          <button data-tab="rooms" class="tab-btn border-b-2 border-transparent text-slate-500 hover:text-slate-700 py-3.5 px-1 text-sm font-semibold flex items-center gap-2">
+            Rooms
+            <span id="countRooms" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 text-slate-700">0</span>
+          </button>
+          <button data-tab="schedule" class="tab-btn border-b-2 border-transparent text-slate-500 hover:text-slate-700 py-3.5 px-1 text-sm font-semibold flex items-center gap-2">
+            Schedule Grid
+            <span id="countSchedule" class="px-2 py-0.5 text-xs rounded-full bg-slate-200 text-slate-700">0</span>
+            <span id="badgeUnmatched" class="hidden px-2 py-0.5 text-xs rounded-full bg-amber-200 text-amber-900 font-semibold">0 unmatched</span>
+          </button>
+        </nav>
+
+        <!-- Contextual Toolbar -->
+        <div class="flex items-center gap-2 py-2">
+          <input id="searchInput" type="text" placeholder="Filter current tab..."
+            class="rounded-lg border border-slate-300 px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-44 sm:w-56" />
+          <label id="unmatchedFilterWrap" class="hidden items-center gap-1.5 text-xs font-medium text-amber-900 bg-amber-100 px-2.5 py-1.5 rounded-lg cursor-pointer select-none">
+            <input id="onlyUnmatched" type="checkbox" class="rounded text-amber-600 focus:ring-amber-500" />
+            Unmatched only
+          </label>
+          <button id="btnAddRow" type="button"
+            class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition">
+            + Add Row
+          </button>
+        </div>
+      </div>
+
+      <!-- Tab: Courses -->
+      <div id="tab-courses" class="tab-panel overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+          <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-3 py-3 text-left w-10">#</th>
+              <th class="px-3 py-3 text-left w-44">Course Code</th>
+              <th class="px-3 py-3 text-left w-32">Short Code</th>
+              <th class="px-3 py-3 text-left">Course Name</th>
+              <th class="px-3 py-3 text-left w-24">Semester</th>
+              <th class="px-3 py-3 text-left w-56">Coordinator</th>
+              <th class="px-3 py-3 text-right w-16">Del</th>
+            </tr>
+          </thead>
+          <tbody id="coursesBody" class="divide-y divide-slate-100 bg-white"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab: Rooms -->
+      <div id="tab-rooms" class="tab-panel hidden overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+          <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-3 py-3 text-left w-12">#</th>
+              <th class="px-3 py-3 text-left">Room Code</th>
+              <th class="px-3 py-3 text-left w-40">Capacity</th>
+              <th class="px-3 py-3 text-right w-16">Del</th>
+            </tr>
+          </thead>
+          <tbody id="roomsBody" class="divide-y divide-slate-100 bg-white"></tbody>
+        </table>
+      </div>
+
+      <!-- Tab: Schedule Grid -->
+      <div id="tab-schedule" class="tab-panel hidden overflow-x-auto">
+        <div id="unmatchedBanner" class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+          <span>
+            <strong>Yellow rows</strong> have a <code>course_code</code> that does not exactly match any entry in the <strong>Courses</strong> tab (e.g., non-UG programs or OCR mismatches). Edit inline or select from the course dropdown.
+          </span>
+        </div>
+        <table class="min-w-full divide-y divide-slate-200 text-sm">
+          <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <tr>
+              <th class="px-3 py-3 text-left w-10">#</th>
+              <th class="px-3 py-3 text-left w-32">Day</th>
+              <th class="px-3 py-3 text-left w-28">Slot Name</th>
+              <th class="px-3 py-3 text-left w-28">Start Time</th>
+              <th class="px-3 py-3 text-left w-28">End Time</th>
+              <th class="px-3 py-3 text-left w-32">Room Code</th>
+              <th class="px-3 py-3 text-left min-w-[240px]">Course Code (Pages 2+ Match)</th>
+              <th class="px-3 py-3 text-left w-24">Section</th>
+              <th class="px-3 py-3 text-right w-16">Del</th>
+            </tr>
+          </thead>
+          <tbody id="scheduleBody" class="divide-y divide-slate-100 bg-white"></tbody>
+        </table>
+      </div>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="py-16 text-center text-slate-400 text-sm">
+        No timetable data loaded yet. Drop a multi-page PDF above or click <strong>Load Sample Data</strong>.
+      </div>
+    </section>
+  </main>
+
+  <!-- Datalists for fast autocomplete -->
+  <datalist id="courseCodeList"></datalist>
+  <datalist id="roomCodeList"></datalist>
+
+  <script>
+    // Configure PDF.js worker
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+    // Application State
+    const state = {
+      pdfFile: null,
+      page1DataUrl: null,
+      zoom: 1,
+      activeTab: "courses",
+      searchQuery: "",
+      onlyUnmatched: false,
+      courses: [],
+      rooms: [],
+      schedule: []
+    };
+
+    // DOM Elements
+    const el = {
+      apiKey: document.getElementById("apiKey"),
+      toggleKey: document.getElementById("toggleKey"),
+      modelSelect: document.getElementById("modelSelect"),
+      dropZone: document.getElementById("dropZone"),
+      pdfInput: document.getElementById("pdfInput"),
+      dropTitle: document.getElementById("dropTitle"),
+      dropSubtitle: document.getElementById("dropSubtitle"),
+      statusDot: document.getElementById("statusDot"),
+      statusText: document.getElementById("statusText"),
+      btnParse: document.getElementById("btnParse"),
+      btnSample: document.getElementById("btnSample"),
+      btnDownloadJson: document.getElementById("btnDownloadJson"),
+      btnDownloadPy: document.getElementById("btnDownloadPy"),
+      btnPreviewPage1: document.getElementById("btnPreviewPage1"),
+      page1PreviewSection: document.getElementById("page1PreviewSection"),
+      page1Img: document.getElementById("page1Img"),
+      zoomIn: document.getElementById("zoomIn"),
+      zoomOut: document.getElementById("zoomOut"),
+      zoomLabel: document.getElementById("zoomLabel"),
+      closePreview: document.getElementById("closePreview"),
+      progressWrap: document.getElementById("progressWrap"),
+      progressBar: document.getElementById("progressBar"),
+      progressStep: document.getElementById("progressStep"),
+      progressPct: document.getElementById("progressPct"),
+      searchInput: document.getElementById("searchInput"),
+      unmatchedFilterWrap: document.getElementById("unmatchedFilterWrap"),
+      onlyUnmatched: document.getElementById("onlyUnmatched"),
+      btnAddRow: document.getElementById("btnAddRow"),
+      coursesBody: document.getElementById("coursesBody"),
+      roomsBody: document.getElementById("roomsBody"),
+      scheduleBody: document.getElementById("scheduleBody"),
+      countCourses: document.getElementById("countCourses"),
+      countRooms: document.getElementById("countRooms"),
+      countSchedule: document.getElementById("countSchedule"),
+      badgeUnmatched: document.getElementById("badgeUnmatched"),
+      unmatchedBanner: document.getElementById("unmatchedBanner"),
+      emptyState: document.getElementById("emptyState"),
+      courseCodeList: document.getElementById("courseCodeList"),
+      roomCodeList: document.getElementById("roomCodeList")
+    };
+
+    // Load saved API key
+    const savedKey = localStorage.getItem("aud_gemini_api_key");
+    if (savedKey) el.apiKey.value = savedKey;
+    el.apiKey.addEventListener("input", () => {
+      localStorage.setItem("aud_gemini_api_key", el.apiKey.value.trim());
+    });
+    el.toggleKey.addEventListener("click", () => {
+      const isPwd = el.apiKey.type === "password";
+      el.apiKey.type = isPwd ? "text" : "password";
+      el.toggleKey.textContent = isPwd ? "Hide" : "Show";
+    });
+
+    // Status & Progress Helpers
+    function setStatus(text, tone = "neutral") {
+      el.statusText.textContent = text;
+      const tones = {
+        neutral: "bg-slate-300",
+        info: "bg-blue-500 animate-pulse",
+        success: "bg-emerald-500",
+        error: "bg-red-500",
+        warn: "bg-amber-500"
+      };
+      el.statusDot.className = `w-2.5 h-2.5 rounded-full ${tones[tone] || tones.neutral}`;
+    }
+
+    function setProgress(pct, label) {
+      el.progressWrap.classList.remove("hidden");
+      el.progressBar.style.width = `${pct}%`;
+      el.progressPct.textContent = `${Math.round(pct)}%`;
+      el.progressStep.textContent = label;
+    }
+
+    // Drag & Drop PDF Handling
+    el.dropZone.addEventListener("click", () => el.pdfInput.click());
+    el.dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      el.dropZone.classList.add("drop-active");
+    });
+    el.dropZone.addEventListener("dragleave", () => {
+      el.dropZone.classList.remove("drop-active");
+    });
+    el.dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.dropZone.classList.remove("drop-active");
+      const file = e.dataTransfer.files?.[0];
+      if (file) handleSelectedFile(file);
+    });
+    el.pdfInput.addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (file) handleSelectedFile(file);
+    });
+
+    function handleSelectedFile(file) {
+      if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+        setStatus("Please select a valid .pdf file.", "error");
+        return;
+      }
+      state.pdfFile = file;
+      el.dropTitle.textContent = file.name;
+      el.dropSubtitle.textContent = `${(file.size / 1024 / 1024).toFixed(2)} MB — Ready to parse`;
+      el.btnParse.disabled = false;
+      setStatus("PDF loaded. Click 'Parse Timetable' to begin 2-step AI extraction.", "info");
+    }
+
+    // Page 1 Zoomable Preview Controls
+    el.btnPreviewPage1.addEventListener("click", () => {
+      el.page1PreviewSection.classList.toggle("hidden");
+    });
+    el.closePreview.addEventListener("click", () => {
+      el.page1PreviewSection.classList.add("hidden");
+    });
+    el.zoomIn.addEventListener("click", () => {
+      state.zoom = Math.min(2.5, +(state.zoom + 0.25).toFixed(2));
+      applyZoom();
+    });
+    el.zoomOut.addEventListener("click", () => {
+      state.zoom = Math.max(0.5, +(state.zoom - 0.25).toFixed(2));
+      applyZoom();
+    });
+    function applyZoom() {
+      el.page1Img.style.transform = `scale(${state.zoom})`;
+      el.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+
+    // PDF Rendering & Text Extraction via PDF.js
+    async function renderPdfPage(pdfDoc, pageNum, { maxDim = 2200, mime = "image/jpeg", quality = 0.86 } = {}) {
+      const page = await pdfDoc.getPage(pageNum);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const scale = Math.min(3.0, maxDim / Math.max(baseViewport.width, baseViewport.height));
+      const viewport = page.getViewport({ scale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      const dataUrl = canvas.toDataURL(mime, quality);
+      const base64 = dataUrl.split(",")[1];
+
+      // Also extract native text if present
+      const textContent = await page.getTextContent();
+      const rawText = textContent.items.map((item) => item.str).join(" ").replace(/\s+/g, " ").trim();
+
+      return { dataUrl, base64, mimeType: mime, rawText };
+    }
+
+    // Gemini API Helper (Structured JSON Output)
+    async function callGemini({ apiKey, model, systemPrompt, parts, schema }) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const payload = {
+        systemInstruction: {
+          parts: [{ text: systemPrompt }]
+        },
+        contents: [
+          {
+            role: "user",
+            parts
+          }
+        ],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema: schema
+        }
+      };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = data?.error?.message || `HTTP ${res.status}`;
+        throw new Error(`Gemini API Error: ${msg}`);
+      }
+
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) {
+        throw new Error("Empty response returned from Gemini.");
+      }
+      return JSON.parse(text);
+    }
+
+    // Time Normalization to 12-hour "%I:%M %p" style (e.g., "9:00 AM", "3:30 PM")
+    function normalizeTime12h(raw) {
+      if (!raw) return "";
+      let s = String(raw).trim().toUpperCase().replace(/\./g, ":").replace(/\s+/g, " ");
+      const match = s.match(/^(\d{1,2})\s*:\s*(\d{2})\s*(AM|PM)?$/i);
+      if (!match) return String(raw).trim();
+
+      let hour = parseInt(match[1], 10);
+      const minute = match[2];
+      let period = match[3] ? match[3].toUpperCase() : null;
+
+      if (hour >= 13 && hour <= 23) {
+        period = "PM";
+        hour -= 12;
+      } else if (hour === 0) {
+        period = "AM";
+        hour = 12;
+      } else if (hour === 12) {
+        period = period || "PM";
+      } else if (!period) {
+        // University daytime heuristic if AM/PM omitted
+        period = hour >= 8 && hour <= 11 ? "AM" : "PM";
+      }
+
+      return `${hour}:${minute} ${period}`;
+    }
+
+    // Schemas for Step 1 & Step 2
+    const COURSES_SCHEMA = {
+      type: "OBJECT",
+      properties: {
+        courses: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              course_code: { type: "STRING" },
+              short_code: { type: "STRING" },
+              course_name: { type: "STRING" },
+              semester: { type: "INTEGER" },
+              coordinator: { type: "STRING" }
+            },
+            required: ["course_code", "short_code", "course_name", "semester", "coordinator"]
+          }
+        }
+      },
+      required: ["courses"]
+    };
+
+    const PAGE1_SCHEMA = {
+      type: "OBJECT",
+      properties: {
+        rooms: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              room_code: { type: "STRING" },
+              capacity: { type: "INTEGER" }
+            },
+            required: ["room_code", "capacity"]
+          }
+        },
+        schedule: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              day_of_week: { type: "STRING" },
+              time_slot: {
+                type: "OBJECT",
+                properties: {
+                  slot_name: { type: "STRING" },
+                  start_time: { type: "STRING" },
+                  end_time: { type: "STRING" }
+                },
+                required: ["slot_name", "start_time", "end_time"]
+              },
+              room_code: { type: "STRING" },
+              course_code: { type: "STRING" },
+              section: { type: "STRING", nullable: true }
+            },
+            required: ["day_of_week", "time_slot", "room_code", "course_code", "section"]
+          }
+        }
+      },
+      required: ["rooms", "schedule"]
+    };
+
+    // Main 2-Step AI Processing Pipeline
+    el.btnParse.addEventListener("click", async () => {
+      const apiKey = el.apiKey.value.trim();
+      const model = el.modelSelect.value;
+
+      if (!apiKey) {
+        setStatus("Please enter your Gemini API key first.", "error");
+        el.apiKey.focus();
+        return;
+      }
+      if (!state.pdfFile) {
+        setStatus("Please upload a timetable PDF first.", "error");
+        return;
+      }
+
+      el.btnParse.disabled = true;
+      setStatus("Loading PDF in browser...", "info");
+      setProgress(5, "Reading PDF pages...");
+
+      try {
+        const arrayBuf = await state.pdfFile.arrayBuffer();
+        const pdfDoc = await pdfjsLib.getDocument({ data: arrayBuf }).promise;
+        const numPages = pdfDoc.numPages;
+
+        if (numPages < 2) {
+          throw new Error("Expected a multi-page PDF (Page 1 grid + Pages 2+ course tables).");
+        }
+
+        // Render Page 1 at ultra-crisp resolution for visual inspection & preview
+        setProgress(15, `Rendering Page 1 master grid (1 of ${numPages})...`);
+        const page1 = await renderPdfPage(pdfDoc, 1, { maxDim: 3200, mime: "image/png" });
+        state.page1DataUrl = page1.dataUrl;
+        el.page1Img.src = page1.dataUrl;
+        el.btnPreviewPage1.classList.remove("hidden");
+
+        // Render Pages 2..N
+        const detailPages = [];
+        for (let p = 2; p <= numPages; p++) {
+          setProgress(15 + (25 * (p - 1)) / (numPages - 1), `Rendering course table page ${p} of ${numPages}...`);
+          const rendered = await renderPdfPage(pdfDoc, p, { maxDim: 1800, mime: "image/jpeg", quality: 0.85 });
+          detailPages.push({ pageNum: p, ...rendered });
+        }
+
+        // STEP 1: Extract courses from Pages 2..N (chunked by 6 pages to avoid payload limits)
+        setStatus("Step 1/2: Extracting semester-wise course tables from Pages 2+...", "info");
+        const step1SystemPrompt = `You are a meticulous academic timetable data extractor.
+You are analyzing Pages 2+ of an Ambedkar University Delhi (AUD) timetable PDF containing semester-wise course tables with columns:
+- Semester
+- Course Code & Sections
+- Title of the Course
+- Course Coordinator (professor name)
+
+Extract EVERY course row accurately into the 'courses' array:
+- course_code: The exact full course code from the PDF (excluding trailing section labels like "(Sec A)" if those are section notes, OR exact code string as listed in the Course Code column).
+- short_code: The core suffix/short code that appears on Page 1 grid cells (e.g., "EC104", "PS701", "MA502", "AE047"). Look carefully at how prefixes/codes map to short codes.
+- course_name: Full title of the course.
+- semester: Integer semester number (e.g., 1, 3, 5, 7).
+- coordinator: Professor / Course Coordinator name(s) as a string.
+
+Do not invent or skip rows. Clean extra newlines inside cell strings.`;
+
+        let allCourses = [];
+        const chunkSize = 6;
+        for (let i = 0; i < detailPages.length; i += chunkSize) {
+          const chunk = detailPages.slice(i, i + chunkSize);
+          const pct = 45 + (20 * (i + chunk.length)) / detailPages.length;
+          setProgress(pct, `Step 1/2: Parsing Pages ${chunk[0].pageNum}–${chunk[chunk.length - 1].pageNum}...`);
+
+          const parts = [
+            { text: "Extract all semester-wise courses from these PDF pages (both images and extracted text are provided for maximum accuracy):" }
+          ];
+          for (const pg of chunk) {
+            parts.push({ text: `--- Page ${pg.pageNum} Extracted Text ---\n${pg.rawText || "(no embedded text)"}` });
+            parts.push({ inlineData: { mimeType: pg.mimeType, data: pg.base64 } });
+          }
+
+          const res1 = await callGemini({
+            apiKey,
+            model,
+            systemPrompt: step1SystemPrompt,
+            parts,
+            schema: COURSES_SCHEMA
+          });
+          if (Array.isArray(res1.courses)) {
+            allCourses.push(...res1.courses);
+          }
+        }
+
+        // Deduplicate courses by course_code + semester
+        const seenCourses = new Set();
+        state.courses = allCourses.filter((c) => {
+          const code = (c.course_code || "").trim();
+          if (!code) return false;
+          const key = `${code}__${c.semester}`;
+          if (seenCourses.has(key)) return false;
+          seenCourses.add(key);
+          return true;
+        }).map((c) => ({
+          course_code: String(c.course_code || "").trim(),
+          short_code: String(c.short_code || "").trim(),
+          course_name: String(c.course_name || "").trim(),
+          semester: Number.isFinite(Number(c.semester)) ? parseInt(c.semester, 10) : 1,
+          coordinator: String(c.coordinator || "").trim()
+        }));
+
+        // STEP 2: Visually inspect Page 1 using Courses as strict reference dictionary
+        setStatus(`Step 2/2: Visually parsing Page 1 grid using ${state.courses.length} reference courses...`, "info");
+        setProgress(75, "Step 2/2: Visually inspecting Page 1 Master Grid...");
+
+        const step2SystemPrompt = `You are a precision visual grid parser for a university master timetable (Page 1).
+Use the provided REFERENCE_COURSES JSON dictionary (extracted from Pages 2+) as a STRICT reference when mapping cells on Page 1.
+
+PAGE 1 STRUCTURE:
+- Top column headers: Rooms with capacities in parentheses, e.g., "CR1 (45)", "71B (25)", "WS(GF)-2B (35)", "SSR1 (36)", "NL2 (85)", "Lab 58".
+- Left row headers: Day of Week + Time Slot (e.g., Monday Slot 1 9:00-11:00).
+- Grid cells: Short course codes and optional sections (e.g., "EC104 A", "PS701 Sec A", "MA502", "AE047") or other program names (e.g., "MA Political Science").
+
+STRICT EXTRACTION RULES:
+1. ROOMS ARRAY:
+   - Extract EVERY room column header into 'rooms': { "room_code": string, "capacity": integer }.
+   - If a room header has no capacity in parentheses (e.g., "Lab 58"), set capacity to 0.
+   - Fix obvious OCR lookalikes carefully:
+     * "71B" (NOT "718")
+     * "SSR1" (NOT "5581")
+     * "CR5" or "CR6" (NOT "CRS")
+     * "NL2" (NOT "N12")
+     * Preserve exact punctuation in codes like "WS(GF)-2B".
+2. SCHEDULE ARRAY:
+   - Extract EVERY filled cell in the grid. Skip completely empty cells.
+   - If a single cell contains multiple courses/sections (e.g. stacked lines or separated by "/" or "&"), emit separate schedule objects for each one.
+   - If a cell spans multiple time slots vertically (merged cell), emit an entry for the combined span or each covered slot accurately.
+   - day_of_week: Full day name ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday").
+   - time_slot:
+     * slot_name: e.g., "Slot 1", "Slot 2", etc. (as printed on Page 1, or infer "Slot N" consistently per day).
+     * start_time & end_time: Strictly normalize to 12-hour format with AM/PM, e.g., "9:00 AM", "11:00 AM", "3:30 PM".
+   - room_code: Must match one of the cleaned room_code values in 'rooms'.
+   - course_code: Match the cell's short code (e.g., "EC104", "PS701") against REFERENCE_COURSES (short_code or course_code) and output the EXACT full 'course_code' from REFERENCE_COURSES! If the cell is a non-UG program or does not exist in REFERENCE_COURSES (e.g., "MA Political Science"), keep the clean raw text from Page 1.
+   - section: Extract section letter/name if present (e.g., "EC104 A" -> "A", "PS701 Sec B" -> "B"), otherwise null.`;
+
+        const step2Parts = [
+          {
+            text: `REFERENCE_COURSES (strict lookup dictionary from Pages 2+):\n${JSON.stringify(
+              state.courses.map(({ course_code, short_code, course_name, semester }) => ({
+                course_code,
+                short_code,
+                course_name,
+                semester
+              })),
+              null,
+              2
+            )}\n\nNow visually inspect Page 1 below and extract 'rooms' and 'schedule'.`
+          },
+          { inlineData: { mimeType: page1.mimeType, data: page1.base64 } }
+        ];
+
+        const res2 = await callGemini({
+          apiKey,
+          model,
+          systemPrompt: step2SystemPrompt,
+          parts: step2Parts,
+          schema: PAGE1_SCHEMA
+        });
+
+        state.rooms = (res2.rooms || []).map((r) => ({
+          room_code: String(r.room_code || "").trim(),
+          capacity: Number.isFinite(Number(r.capacity)) ? parseInt(r.capacity, 10) : 0
+        }));
+
+        state.schedule = (res2.schedule || []).map((item) => {
+          const ts = item.time_slot || {};
+          return {
+            day_of_week: String(item.day_of_week || "").trim(),
+            time_slot: {
+              slot_name: String(ts.slot_name || "").trim(),
+              start_time: normalizeTime12h(ts.start_time),
+              end_time: normalizeTime12h(ts.end_time)
+            },
+            room_code: String(item.room_code || "").trim(),
+            course_code: String(item.course_code || "").trim(),
+            section: item.section === null || item.section === undefined || String(item.section).trim() === ""
+              ? null
+              : String(item.section).trim()
+          };
+        });
+
+        setProgress(100, "Completed! Ready for review and export.");
+        setStatus(
+          `Parsed ${state.courses.length} courses, ${state.rooms.length} rooms, and ${state.schedule.length} schedule entries.`,
+          "success"
+        );
+        renderAll();
+        switchTab("schedule");
+      } catch (err) {
+        console.error(err);
+        setStatus(err.message || "Parsing failed.", "error");
+        setProgress(0, "Error occurred.");
+      } finally {
+        el.btnParse.disabled = false;
+      }
+    });
+
+    // Matching logic for Yellow Highlighting
+    function getValidCourseCodeSet() {
+      return new Set(state.courses.map((c) => (c.course_code || "").trim()).filter(Boolean));
+    }
+
+    function isScheduleRowMatched(row, validSet) {
+      return validSet.has((row.course_code || "").trim());
+    }
+
+    // Tabs Navigation
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-btn").forEach((b) => {
+        const active = b.dataset.tab === tabName;
+        b.classList.toggle("border-blue-600", active);
+        b.classList.toggle("text-blue-600", active);
+        b.classList.toggle("border-transparent", !active);
+        b.classList.toggle("text-slate-500", !active);
+      });
+      document.querySelectorAll(".tab-panel").forEach((p) => {
+        p.classList.toggle("hidden", p.id !== `tab-${tabName}`);
+      });
+      el.unmatchedFilterWrap.classList.toggle("hidden", tabName !== "schedule");
+      el.unmatchedFilterWrap.classList.toggle("flex", tabName === "schedule");
+      renderCurrentTab();
+    }
+
+    el.searchInput.addEventListener("input", (e) => {
+      state.searchQuery = e.target.value.trim().toLowerCase();
+      renderCurrentTab();
+    });
+
+    el.onlyUnmatched.addEventListener("change", (e) => {
+      state.onlyUnmatched = e.target.checked;
+      renderCurrentTab();
+    });
+
+    // Add Row Button
+    el.btnAddRow.addEventListener("click", () => {
+      if (state.activeTab === "courses") {
+        state.courses.push({
+          course_code: "",
+          short_code: "",
+          course_name: "",
+          semester: 1,
+          coordinator: ""
+        });
+      } else if (state.activeTab === "rooms") {
+        state.rooms.push({ room_code: "", capacity: 0 });
+      } else {
+        state.schedule.push({
+          day_of_week: "Monday",
+          time_slot: { slot_name: "Slot 1", start_time: "9:00 AM", end_time: "11:00 AM" },
+          room_code: state.rooms[0]?.room_code || "",
+          course_code: "",
+          section: null
+        });
+      }
+      renderAll();
+    });
+
+    // Render Everything
+    function renderAll() {
+      const hasAnyData = state.courses.length > 0 || state.rooms.length > 0 || state.schedule.length > 0;
+      el.emptyState.classList.toggle("hidden", hasAnyData);
+      el.btnDownloadJson.disabled = !hasAnyData;
+      el.btnDownloadPy.disabled = !hasAnyData;
+
+      // Update datalists
+      el.courseCodeList.innerHTML = state.courses
+        .map((c) => `<option value="${escapeHtml(c.course_code)}">${escapeHtml(c.short_code)} — ${escapeHtml(c.course_name)}</option>`)
+        .join("");
+      el.roomCodeList.innerHTML = state.rooms
+        .map((r) => `<option value="${escapeHtml(r.room_code)}">Cap: ${r.capacity}</option>`)
+        .join("");
+
+      updateBadges();
+      renderCurrentTab();
+    }
+
+    function updateBadges() {
+      el.countCourses.textContent = state.courses.length;
+      el.countRooms.textContent = state.rooms.length;
+      el.countSchedule.textContent = state.schedule.length;
+
+      const validSet = getValidCourseCodeSet();
+      const unmatchedCount = state.schedule.filter((r) => !isScheduleRowMatched(r, validSet)).length;
+
+      if (unmatchedCount > 0) {
+        el.badgeUnmatched.textContent = `${unmatchedCount} unmatched`;
+        el.badgeUnmatched.classList.remove("hidden");
+        el.unmatchedBanner.classList.remove("hidden");
+      } else {
+        el.badgeUnmatched.classList.add("hidden");
+        el.unmatchedBanner.classList.add("hidden");
+      }
+    }
+
+    function renderCurrentTab() {
+      if (state.activeTab === "courses") renderCourses();
+      else if (state.activeTab === "rooms") renderRooms();
+      else renderSchedule();
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    // Render Courses Tab
+    function renderCourses() {
+      const q = state.searchQuery;
+      el.coursesBody.innerHTML = "";
+      state.courses.forEach((c, idx) => {
+        const hay = `${c.course_code} ${c.short_code} ${c.course_name} ${c.semester} ${c.coordinator}`.toLowerCase();
+        if (q && !hay.includes(q)) return;
+
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50";
+        tr.innerHTML = `
+          <td class="px-3 py-2 text-xs text-slate-400">${idx + 1}</td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono font-medium" value="${escapeHtml(c.course_code)}" data-field="course_code" /></td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono" value="${escapeHtml(c.short_code)}" data-field="short_code" /></td>
+          <td class="px-2 py-1.5"><input class="table-input" value="${escapeHtml(c.course_name)}" data-field="course_name" /></td>
+          <td class="px-2 py-1.5"><input class="table-input" type="number" min="1" value="${escapeHtml(c.semester)}" data-field="semester" /></td>
+          <td class="px-2 py-1.5"><input class="table-input" value="${escapeHtml(c.coordinator)}" data-field="coordinator" /></td>
+          <td class="px-3 py-1.5 text-right">
+            <button type="button" class="text-slate-400 hover:text-red-600 text-xs font-semibold px-1.5 py-1" data-del="${idx}">✕</button>
+          </td>
+        `;
+        tr.querySelectorAll("input").forEach((inp) => {
+          inp.addEventListener("input", (e) => {
+            const field = e.target.dataset.field;
+            state.courses[idx][field] = field === "semester" ? (parseInt(e.target.value, 10) || 1) : e.target.value;
+            updateBadges();
+          });
+          inp.addEventListener("change", () => renderAll());
+        });
+        tr.querySelector("[data-del]").addEventListener("click", () => {
+          state.courses.splice(idx, 1);
+          renderAll();
+        });
+        el.coursesBody.appendChild(tr);
+      });
+    }
+
+    // Render Rooms Tab
+    function renderRooms() {
+      const q = state.searchQuery;
+      el.roomsBody.innerHTML = "";
+      state.rooms.forEach((r, idx) => {
+        const hay = `${r.room_code} ${r.capacity}`.toLowerCase();
+        if (q && !hay.includes(q)) return;
+
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50";
+        tr.innerHTML = `
+          <td class="px-3 py-2 text-xs text-slate-400">${idx + 1}</td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono font-medium" value="${escapeHtml(r.room_code)}" data-field="room_code" /></td>
+          <td class="px-2 py-1.5"><input class="table-input" type="number" min="0" value="${escapeHtml(r.capacity)}" data-field="capacity" /></td>
+          <td class="px-3 py-1.5 text-right">
+            <button type="button" class="text-slate-400 hover:text-red-600 text-xs font-semibold px-1.5 py-1" data-del="${idx}">✕</button>
+          </td>
+        `;
+        tr.querySelectorAll("input").forEach((inp) => {
+          inp.addEventListener("input", (e) => {
+            const field = e.target.dataset.field;
+            state.rooms[idx][field] = field === "capacity" ? (parseInt(e.target.value, 10) || 0) : e.target.value;
+          });
+          inp.addEventListener("change", () => renderAll());
+        });
+        tr.querySelector("[data-del]").addEventListener("click", () => {
+          state.rooms.splice(idx, 1);
+          renderAll();
+        });
+        el.roomsBody.appendChild(tr);
+      });
+    }
+
+    // Render Schedule Grid Tab (Yellow highlights on unmatched course_code)
+    function renderSchedule() {
+      const q = state.searchQuery;
+      const validSet = getValidCourseCodeSet();
+      el.scheduleBody.innerHTML = "";
+
+      const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+      state.schedule.forEach((row, idx) => {
+        const matched = isScheduleRowMatched(row, validSet);
+        if (state.onlyUnmatched && matched) return;
+
+        const hay = `${row.day_of_week} ${row.time_slot.slot_name} ${row.time_slot.start_time} ${row.time_slot.end_time} ${row.room_code} ${row.course_code} ${row.section || ""}`.toLowerCase();
+        if (q && !hay.includes(q)) return;
+
+        const tr = document.createElement("tr");
+        tr.className = matched ? "hover:bg-slate-50" : "unmatched-row";
+
+        const dayOptions = days.map((d) =>
+          `<option value="${d}" ${row.day_of_week.toLowerCase() === d.toLowerCase() ? "selected" : ""}>${d}</option>`
+        ).join("");
+
+        tr.innerHTML = `
+          <td class="px-3 py-2 text-xs ${matched ? "text-slate-400" : "text-amber-800 font-bold"}">${idx + 1}</td>
+          <td class="px-2 py-1.5">
+            <select class="table-input bg-transparent" data-field="day_of_week">${dayOptions}</select>
+          </td>
+          <td class="px-2 py-1.5"><input class="table-input" value="${escapeHtml(row.time_slot.slot_name)}" data-ts="slot_name" /></td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono text-xs" value="${escapeHtml(row.time_slot.start_time)}" data-ts="start_time" /></td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono text-xs" value="${escapeHtml(row.time_slot.end_time)}" data-ts="end_time" /></td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono" list="roomCodeList" value="${escapeHtml(row.room_code)}" data-field="room_code" /></td>
+          <td class="px-2 py-1.5">
+            <div class="flex items-center gap-1.5">
+              <input class="table-input font-mono ${matched ? "" : "font-semibold text-amber-950 border-amber-400 bg-white/80"}"
+                     list="courseCodeList" value="${escapeHtml(row.course_code)}" data-field="course_code" />
+              ${!matched ? `<span title="Not found in Pages 2+ Courses" class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-amber-300/80 text-amber-950 font-semibold">Unmatched</span>` : ""}
+            </div>
+          </td>
+          <td class="px-2 py-1.5"><input class="table-input font-mono" placeholder="null" value="${escapeHtml(row.section ?? "")}" data-field="section" /></td>
+          <td class="px-3 py-1.5 text-right">
+            <button type="button" class="text-slate-400 hover:text-red-600 text-xs font-semibold px-1.5 py-1" data-del="${idx}">✕</button>
+          </td>
+        `;
+
+        tr.querySelectorAll("[data-field]").forEach((inp) => {
+          const evt = inp.tagName === "SELECT" ? "change" : "input";
+          inp.addEventListener(evt, (e) => {
+            const field = e.target.dataset.field;
+            const val = e.target.value;
+            if (field === "section") {
+              state.schedule[idx].section = val.trim() === "" ? null : val.trim();
+            } else {
+              state.schedule[idx][field] = val;
+            }
+            if (field === "course_code") {
+              const nowMatched = isScheduleRowMatched(state.schedule[idx], getValidCourseCodeSet());
+              tr.className = nowMatched ? "hover:bg-slate-50" : "unmatched-row";
+              updateBadges();
+            }
+          });
+          if (inp.dataset.field === "course_code") {
+            inp.addEventListener("change", () => renderSchedule());
+          }
+        });
+
+        tr.querySelectorAll("[data-ts]").forEach((inp) => {
+          inp.addEventListener("input", (e) => {
+            state.schedule[idx].time_slot[e.target.dataset.ts] = e.target.value;
+          });
+          inp.addEventListener("blur", (e) => {
+            const f = e.target.dataset.ts;
+            if (f === "start_time" || f === "end_time") {
+              const normalized = normalizeTime12h(e.target.value);
+              state.schedule[idx].time_slot[f] = normalized;
+              e.target.value = normalized;
+            }
+          });
+        });
+
+        tr.querySelector("[data-del]").addEventListener("click", () => {
+          state.schedule.splice(idx, 1);
+          renderAll();
+        });
+
+        el.scheduleBody.appendChild(tr);
+      });
+    }
+
+    // Export Helper
+    function triggerDownload(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function getCleanPayload() {
+      return {
+        courses: state.courses.map((c) => ({
+          course_code: c.course_code.trim(),
+          short_code: c.short_code.trim(),
+          course_name: c.course_name.trim(),
+          semester: parseInt(c.semester, 10) || 1,
+          coordinator: c.coordinator.trim()
+        })),
+        rooms: state.rooms.map((r) => ({
+          room_code: r.room_code.trim(),
+          capacity: parseInt(r.capacity, 10) || 0
+        })),
+        schedule: state.schedule.map((s) => ({
+          day_of_week: s.day_of_week.trim(),
+          time_slot: {
+            slot_name: s.time_slot.slot_name.trim(),
+            start_time: normalizeTime12h(s.time_slot.start_time),
+            end_time: normalizeTime12h(s.time_slot.end_time)
+          },
+          room_code: s.room_code.trim(),
+          course_code: s.course_code.trim(),
+          section: s.section ? s.section.trim() : null
+        }))
+      };
+    }
+
+    // Export 1: Download JSON
+    el.btnDownloadJson.addEventListener("click", () => {
+      const data = getCleanPayload();
+      triggerDownload("aud_timetable_data.json", JSON.stringify(data, null, 2), "application/json");
+    });
+
+    // Export 2: Download Python MongoDB Upload Script
+    el.btnDownloadPy.addEventListener("click", () => {
+      const data = getCleanPayload();
+      // Safely serialize JSON inside a standard Python string literal via JSON.stringify
+      const jsonStringLiteral = JSON.stringify(JSON.stringify(data, null, 2));
+
+      const pyScript = `#!/usr/bin/env python3
+"""
+AUD Timetable MongoDB Uploader
+Generated by AUD Timetable Parser
+
+Usage:
+    pip install pymongo
+    export MONGO_URI="mongodb+srv://<user>:<password>@<cluster>/?retryWrites=true&w=majority"
+    python upload_timetable.py
+"""
+
+import json
+import os
+from datetime import datetime, timezone
+from pymongo import MongoClient, ASCENDING
+
+DATABASE_NAME = "timetable_db"
+
+VERIFIED_DATA = json.loads(${jsonStringLiteral})
+
+
+def backup_collection(db, collection_name: str, timestamp: str) -> None:
+    """Backs up an existing non-empty collection before replacement."""
+    if collection_name not in db.list_collection_names():
+        print(f"[Backup] '{collection_name}' does not exist yet. Skipping backup.")
+        return
+
+    existing_docs = list(db[collection_name].find({}))
+    if not existing_docs:
+        print(f"[Backup] '{collection_name}' is empty. Skipping backup.")
+        return
+
+    backup_name = f"{collection_name}_backup_{timestamp}"
+    db[backup_name].insert_many(existing_docs)
+    print(f"[Backup] Copied {len(existing_docs)} docs from '{collection_name}' -> '{backup_name}'.")
+
+
+def upload_timetable() -> None:
+    mongo_uri = os.environ["MONGO_URI"]
+    client = MongoClient(mongo_uri)
+
+    try:
+        db = client[DATABASE_NAME]
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
+        collections = {
+            "courses": VERIFIED_DATA["courses"],
+            "rooms": VERIFIED_DATA["rooms"],
+            "schedule": VERIFIED_DATA["schedule"],
+        }
+
+        for name, records in collections.items():
+            backup_collection(db, name, timestamp)
+            db[name].delete_many({})
+            if records:
+                result = db[name].insert_many(records)
+                print(f"[Insert] Inserted {len(result.inserted_ids)} docs into '{DATABASE_NAME}.{name}'.")
+            else:
+                print(f"[Insert] No records to insert for '{name}'.")
+
+        # Create helpful query indexes
+        db["courses"].create_index([("course_code", ASCENDING)], unique=True)
+        db["rooms"].create_index([("room_code", ASCENDING)], unique=True)
+        db["schedule"].create_index([("day_of_week", ASCENDING), ("room_code", ASCENDING)])
+        db["schedule"].create_index([("course_code", ASCENDING)])
+
+        print("\\nDone! All collections backed up and updated in database 'timetable_db'.")
+    finally:
+        client.close()
+
+
+if __name__ == "__main__":
+    upload_timetable()
+`;
+
+      triggerDownload("upload_timetable.py", pyScript, "text/x-python");
+    });
+
+    // Built-in Sample Data Loader for Testing
+    el.btnSample.addEventListener("click", () => {
+      state.courses = [
+        { course_code: "SUS1EC104", short_code: "EC104", course_name: "Macroeconomics I", semester: 1, coordinator: "Dr. Ananya Sharma" },
+        { course_code: "SLS1PS701", short_code: "PS701", course_name: "Contemporary Political Theory", semester: 3, coordinator: "Prof. Vikramaditya Rao" },
+        { course_code: "SMS2MA502", short_code: "MA502", course_name: "Linear Algebra & Applications", semester: 5, coordinator: "Dr. Meera Nair" },
+        { course_code: "AECC-AE047", short_code: "AE047", course_name: "Environmental Studies", semester: 1, coordinator: "Dr. Rohan Kulkarni" }
+      ];
+      state.rooms = [
+        { room_code: "CR1", capacity: 45 },
+        { room_code: "71B", capacity: 25 },
+        { room_code: "WS(GF)-2B", capacity: 35 },
+        { room_code: "SSR1", capacity: 36 },
+        { room_code: "NL2", capacity: 85 },
+        { room_code: "Lab 58", capacity: 0 }
+      ];
+      state.schedule = [
+        {
+          day_of_week: "Monday",
+          time_slot: { slot_name: "Slot 1", start_time: "9:00 AM", end_time: "11:00 AM" },
+          room_code: "CR1",
+          course_code: "SUS1EC104",
+          section: "A"
+        },
+        {
+          day_of_week: "Monday",
+          time_slot: { slot_name: "Slot 2", start_time: "11:15 AM", end_time: "1:15 PM" },
+          room_code: "71B",
+          course_code: "SLS1PS701",
+          section: "A"
+        },
+        {
+          day_of_week: "Tuesday",
+          time_slot: { slot_name: "Slot 3", start_time: "2:00 PM", end_time: "3:30 PM" },
+          room_code: "SSR1",
+          course_code: "MA Political Science",
+          section: null
+        },
+        {
+          day_of_week: "Wednesday",
+          time_slot: { slot_name: "Slot 4", start_time: "3:30 PM", end_time: "5:00 PM" },
+          room_code: "WS(GF)-2B",
+          course_code: "AE047-UNMATCHED",
+          section: null
+        }
+      ];
+      setStatus("Sample data loaded. Notice the 2 yellow-highlighted unmatched rows in Schedule Grid.", "warn");
+      renderAll();
+      switchTab("schedule");
+    });
+
+    // Initial empty render
+    renderAll();
+  </script>
+</body>
+</html>
