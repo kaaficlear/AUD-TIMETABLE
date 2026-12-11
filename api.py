@@ -4,7 +4,7 @@ from pymongo.server_api import ServerApi
 from pydantic import BaseModel
 from datetime import datetime
 import re
-
+from typing import Optional
 app = FastAPI()
 
 # Connect to MongoDB cluster
@@ -105,6 +105,7 @@ def get_empty_rooms(
     time: str = Query(...),
     university: Optional[str] = Query(None),
     campus: Optional[str] = Query(None),
+    school: Optional[str] = Query(None)
 ):
     try:
         # 1. Build optional scope filter (works both before and after multi-campus migration)
